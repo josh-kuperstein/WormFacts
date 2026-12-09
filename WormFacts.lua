@@ -12,6 +12,8 @@
 --   /wf remove <word>      drop a trigger
 --   /wf exclude <word>     never trigger on this word
 --   /wf list               print the current trigger and exclusion lists
+--   /wf unsub [name]       unsubscribe a player (or your target), announced to the group
+--   /wf resub [name]       let them back in
 --   /wf stats | lint | reset | defaults
 
 local ADDON_NAME = ...
@@ -24,6 +26,8 @@ local WF = WormFacts
 ---------------------------------------------------------------------------
 
 WF.THANKS     = "Thank you for subscribing to Worm Facts!"
+WF.UNSUBBED   = "You have been unsubscribed from Worm Facts."
+WF.NOT_SUBBED = "You are not currently subscribed to Worm Facts."
 WF.MAX_LEN    = 255   -- SendChatMessage truncates past this
 local GAP        = 0.8   -- seconds between the thanks line and the fact
 local QUEUE_TICK = 1.2   -- seconds between outgoing whispers, globally
@@ -196,6 +200,38 @@ function WF.RemoveExclude(word)
     return false
 end
 
+-- Unsubscribed players are keyed by lowercased name with the realm dropped,
+-- so "Bob" typed by hand and "Bob-Rotgrub" from a whisper are one entry.
+-- Cross-realm namesakes share a fate. It's a joke; that's fine.
+-- Cuts at a space as well as a hyphen: some senders have arrived as
+-- "Name Realm", and character names can't contain either.
+local function StripRealm(name)
+    return (name or ""):match("^%s*([^%s%-]*)")
+end
+
+local function UnsubKey(name)
+    return StripRealm(name):lower()
+end
+
+function WF.IsUnsubscribed(name)
+    return WormFactsDB.unsubbed[UnsubKey(name)] ~= nil
+end
+
+-- Stores the name as given (minus realm) so the list reads nicely.
+function WF.Unsubscribe(name)
+    local key = UnsubKey(name)
+    if key == "" then return false end
+    WormFactsDB.unsubbed[key] = StripRealm(name)
+    return true
+end
+
+function WF.Resubscribe(name)
+    local key = UnsubKey(name)
+    if not WormFactsDB.unsubbed[key] then return false end
+    WormFactsDB.unsubbed[key] = nil
+    return true
+end
+
 function WF.RestoreDefaults()
     wipe(WormFactsDB.keywords)
     for _, kw in ipairs(WF.DEFAULT_KEYWORDS) do
@@ -319,6 +355,15 @@ local function OnWhisper(msg, sender)
     end
 
     db.lastReply[sender] = now
+
+    -- After the cooldown, so an unsubscribed player spamming "summon"
+    -- gets reminded once per cooldown rather than once per whisper.
+    if WF.IsUnsubscribed(sender) then
+        Debug("  -> %s is unsubscribed, sending the rejection (/wf resub)", tostring(sender))
+        Enqueue(sender, WF.NOT_SUBBED)
+        return
+    end
+
     db.stats.requests = db.stats.requests + 1
     Debug("  -> sending")
     ServeFact(sender)
@@ -341,6 +386,7 @@ f:SetScript("OnEvent", function(_, event, ...)
         db.stats.served   = db.stats.served or 0
         db.stats.requests = db.stats.requests or 0
         db.stats.byCat    = db.stats.byCat or {}
+        db.unsubbed = db.unsubbed or {}
 
         -- Seed the editable lists on first run (or after a wipe).
         if type(db.keywords) ~= "table" or #db.keywords == 0
@@ -368,6 +414,48 @@ end)
 ---------------------------------------------------------------------------
 -- Slash commands
 ---------------------------------------------------------------------------
+
+-- An explicit name wins; otherwise fall back to the target, if it's a player.
+-- Keeps the realm on cross-realm targets so a whisper can reach them.
+local function ResolvePlayer(arg)
+    if arg ~= "" then return arg end
+    if not (UnitExists("target") and UnitIsPlayer("target")) then return nil end
+    local name, realm = UnitName("target")
+    if IsSecret(name) or IsSecret(realm) then return nil end
+    if realm and realm ~= "" then name = name .. "-" .. realm end
+    return name
+end
+
+-- Compared without realm, same as the unsubscribe list. Party units skip
+-- the player, raid units include them; either way the loop just runs past
+-- the last real slot and finds nothing.
+local function IsGroupMember(name)
+    local key = UnsubKey(name)
+    local prefix = IsInRaid() and "raid" or "party"
+    for i = 1, GetNumGroupMembers() do
+        local member = UnitName(prefix .. i)
+        if member and not IsSecret(member) and member:lower() == key then
+            return true
+        end
+    end
+    return false
+end
+
+-- The unsubscribe is only funny if people see it. Only goes to the group
+-- when the player is actually in it; otherwise it's just for you.
+local function Announce(text, name)
+    if not IsGroupMember(name) then Print(text); return end
+    local channel
+    if LE_PARTY_CATEGORY_INSTANCE and IsInGroup(LE_PARTY_CATEGORY_INSTANCE) then
+        channel = "INSTANCE_CHAT"
+    elseif IsInRaid() then
+        channel = "RAID"
+    elseif IsInGroup() then
+        channel = "PARTY"
+    end
+    if channel and pcall(SendChat, text, channel) then return end
+    Print(text)
+end
 
 SLASH_WORMFACTS1 = "/wormfacts"
 SLASH_WORMFACTS2 = "/wf"
@@ -439,6 +527,30 @@ SlashCmdList.WORMFACTS = function(input)
             print(("   %-10s %s"):format(kw.text, kw.mode))
         end
         Print("exclusions: " .. table.concat(db.excludes, ", "))
+        local names = {}
+        for _, name in pairs(db.unsubbed) do names[#names + 1] = name end
+        table.sort(names)
+        Print("unsubscribed: " .. (#names > 0 and table.concat(names, ", ") or "nobody, yet"))
+
+    elseif cmd == "unsub" then
+        local name = ResolvePlayer(arg)
+        if not name then
+            Print("unsubscribe who? |cffffff78/wf unsub <name>|r, or target a player.")
+        elseif WF.Unsubscribe(name) then
+            Announce(("%s has been unsubscribed from Worm Facts."):format(StripRealm(name)), name)
+            -- Straight to them too, in case there's no group to hear it.
+            Enqueue(name, WF.UNSUBBED)
+        end
+
+    elseif cmd == "resub" then
+        local name = ResolvePlayer(arg)
+        if not name then
+            Print("resubscribe who? |cffffff78/wf resub <name>|r, or target a player.")
+        elseif WF.Resubscribe(name) then
+            Print(("%s has been resubscribed to Worm Facts."):format(StripRealm(name)))
+        else
+            Print(("%s was never unsubscribed."):format(StripRealm(name)))
+        end
 
     elseif cmd == "defaults" then
         WF.RestoreDefaults()
@@ -477,7 +589,7 @@ SlashCmdList.WORMFACTS = function(input)
                     db.enabled and "|cff40ff40enabled|r" or "|cffff4040paused|r",
                     db.cooldown, #facts, #db.keywords))
         Print("|cffffff78/wf config|r for the options panel, or: on, off, test, match <text>,")
-        Print("   add/prefix/remove <word>, exclude <word>, list, cd <sec>, stats, lint, reset, defaults, debug")
+        Print("   add/prefix/remove <word>, exclude <word>, unsub/resub [name], list, cd <sec>, stats, lint, reset, defaults, debug")
         if db.debug then Print("|cff8888ffdebug tracing is ON|r") end
     end
 end

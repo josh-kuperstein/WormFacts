@@ -6,7 +6,7 @@
 ## Title: Worm Facts
 ## Notes: Answers unsolicited summon requests with a complimentary worm fact.
 ## Author: Wormdirt
-## Version: 3.6.0
+## Version: 3.7.0
 ## SavedVariables: WormFactsDB
 ## IconTexture: Interface\Icons\Ability_Hunter_Pet_Worm
 

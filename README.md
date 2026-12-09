@@ -63,7 +63,9 @@ Settings are shared by all your characters.
 | `/wf prefix <word>` | Add a starts-with trigger |
 | `/wf remove <word>` | Remove a trigger |
 | `/wf exclude <word>` | Never reply because of this word |
-| `/wf list` | List the triggers and excluded words |
+| `/wf unsub [name]` | Unsubscribe a player (or your target). They get a whisper, and your group hears about it if they're in it. Their summon requests get turned away from then on |
+| `/wf resub [name]` | Let an unsubscribed player back in |
+| `/wf list` | List the triggers, excluded words and unsubscribed players |
 | `/wf stats` | Show how many requests you've answered |
 | `/wf reset` | Clear the stats and start the fact cycle over |
 | `/wf defaults` | Restore the default trigger and exclusion lists |

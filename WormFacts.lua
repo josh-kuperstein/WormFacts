@@ -141,7 +141,7 @@ function WF.IsSummonRequest(msg)
     end
 
     -- Word and prefix rules run per word, and respect the exclusion list.
-    for word in lower:gmatch("[%a']+") do
+    for word in lower:gmatch("[%w']+") do
         if not excludeSet[word] then
             for _, kw in ipairs(keywords) do
                 if kw.mode == "word" then

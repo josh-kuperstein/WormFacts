@@ -5,7 +5,7 @@
 --   /wf config             open the options panel
 --   /wf on | off           open or pause subscriptions
 --   /wf test               print a fact to your own chat frame
---   /wf share              post a fact to your party, raid or instance group
+--   /wf share              post a fact to your party or raid
 --   /wf match <text>       check whether some text would trigger a reply
 --   /wf cd <seconds>       per-person cooldown
 --   /wf add <word>         add an exact-word trigger
@@ -445,13 +445,14 @@ end
 -- The unsubscribe is only funny if people see it. Only goes to the group
 -- when the player is actually in it; otherwise it's just for you.
 -- The chat channel for the group you're in, or nil when you're solo.
--- Instance groups (battlegrounds, LFG) first: PARTY and RAID don't reach them.
+-- Party and raid only: instance chat (LFG, battlegrounds) is left out on
+-- purpose, and the home category keeps a solo-queued instance group from
+-- counting as a party or raid.
 local function GroupChannel()
-    if LE_PARTY_CATEGORY_INSTANCE and IsInGroup(LE_PARTY_CATEGORY_INSTANCE) then
-        return "INSTANCE_CHAT"
-    elseif IsInRaid() then
+    local home = LE_PARTY_CATEGORY_HOME
+    if IsInRaid(home) then
         return "RAID"
-    elseif IsInGroup() then
+    elseif IsInGroup(home) then
         return "PARTY"
     end
 end

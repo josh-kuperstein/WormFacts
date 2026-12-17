@@ -5,6 +5,7 @@
 --   /wf config             open the options panel
 --   /wf on | off           open or pause subscriptions
 --   /wf test               print a fact to your own chat frame
+--   /wf share              post a fact to your party or raid
 --   /wf match <text>       check whether some text would trigger a reply
 --   /wf cd <seconds>       per-person cooldown
 --   /wf add <word>         add an exact-word trigger
@@ -443,16 +444,22 @@ end
 
 -- The unsubscribe is only funny if people see it. Only goes to the group
 -- when the player is actually in it; otherwise it's just for you.
+-- The chat channel for the group you're in, or nil when you're solo.
+-- Party and raid only: instance chat (LFG, battlegrounds) is left out on
+-- purpose, and the home category keeps a solo-queued instance group from
+-- counting as a party or raid.
+local function GroupChannel()
+    local home = LE_PARTY_CATEGORY_HOME
+    if IsInRaid(home) then
+        return "RAID"
+    elseif IsInGroup(home) then
+        return "PARTY"
+    end
+end
+
 local function Announce(text, name)
     if not IsGroupMember(name) then Print(text); return end
-    local channel
-    if LE_PARTY_CATEGORY_INSTANCE and IsInGroup(LE_PARTY_CATEGORY_INSTANCE) then
-        channel = "INSTANCE_CHAT"
-    elseif IsInRaid() then
-        channel = "RAID"
-    elseif IsInGroup() then
-        channel = "PARTY"
-    end
+    local channel = GroupChannel()
     if channel and pcall(SendChat, text, channel) then return end
     Print(text)
 end
@@ -488,6 +495,17 @@ SlashCmdList.WORMFACTS = function(input)
             Print(("[%s] %s"):format(fact.cat, fact.text))
         else
             Print("no usable facts found.")
+        end
+
+    elseif cmd == "share" then
+        local channel = GroupChannel()
+        local fact = channel and WF.PickFact()
+        if not channel then
+            Print("you're not in a group. |cffffff78/wf test|r prints one just for you.")
+        elseif not fact then
+            Print("no usable facts found.")
+        elseif not pcall(SendChat, fact.text, channel) then
+            Print("couldn't send that to the group.")
         end
 
     elseif cmd == "debug" then
@@ -588,7 +606,7 @@ SlashCmdList.WORMFACTS = function(input)
             :format(ver,
                     db.enabled and "|cff40ff40enabled|r" or "|cffff4040paused|r",
                     db.cooldown, #facts, #db.keywords))
-        Print("|cffffff78/wf config|r for the options panel, or: on, off, test, match <text>,")
+        Print("|cffffff78/wf config|r for the options panel, or: on, off, test, share, match <text>,")
         Print("   add/prefix/remove <word>, exclude <word>, unsub/resub [name], list, cd <sec>, stats, lint, reset, defaults, debug")
         if db.debug then Print("|cff8888ffdebug tracing is ON|r") end
     end

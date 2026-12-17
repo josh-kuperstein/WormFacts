@@ -57,6 +57,7 @@ Settings are shared by all your characters.
 | `/wf config` | Open the options panel |
 | `/wf on` / `/wf off` | Turn auto-replies on or off |
 | `/wf test` | Print a fact to your own chat, without whispering anyone |
+| `/wf share` | Post a fact to your party or raid |
 | `/wf match <text>` | Check whether a whisper would get a reply |
 | `/wf cd <seconds>` | Set the per-person cooldown |
 | `/wf add <word>` | Add an exact-word trigger |
